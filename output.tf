@@ -18,6 +18,6 @@ output "kms_key_arn" {
 }
 
 output "kms_key_aliases" {
-  description = "The aliases associated with the KMS key"
+  description = "Map of alias resources created for the KMS key, keyed by the configured alias name"
   value       = module.this.aliases
 }

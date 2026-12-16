@@ -3,8 +3,7 @@
   ** 
   ** This file was automatically generated. 
   ** 1) Make all changes to `README.yaml` 
-  ** 2) Run `make init` (you only need to do this once)
-  ** 3) Run`make readme` to rebuild this file. 
+  ** 2) Run `tronador readme build` to rebuild this file.
   -->
 [![README Header][readme_header_img]][readme_header_link]
 
@@ -18,11 +17,11 @@
 This Terraform module manages AWS KMS (Key Management Service) keys using the
 [terraform-aws-modules/kms/aws](https://registry.terraform.io/modules/terraform-aws-modules/kms/aws/latest)
 upstream module. It provides a structured, YAML-driven way to create and manage
-KMS keys with configurable policies, rotation, aliases, and IAM access controls.
+symmetric KMS keys with configurable policies, rotation, aliases, and IAM access controls.
 
 ## Features
 
-- **KMS Key Creation**: Creates a KMS key with configurable description, usage type, and deletion window.
+- **KMS Key Creation**: Creates a symmetric encryption KMS key with a configurable description and deletion window.
 - **Alias Management**: Supports auto-generated or custom alias names for the KMS key.
 - **Key Rotation (on by default)**: Automatic key rotation is enabled out of the box with a
   configurable rotation period, so keys are compliant with AWS Security Hub CSPM from the first apply.
@@ -41,8 +40,7 @@ checks 3.6 / 3.8) requires automatic rotation on customer managed keys.
 
 > **Setting `config.rotation.enabled: false` will render the key NON-COMPLIANT** against that
 > control and the finding will surface in Security Hub. Only disable rotation when you have a
-> documented exception — for example a key with imported key material or an asymmetric key
-> spec, neither of which supports automatic rotation.
+> documented exception.
 
 Existing deployments that never set `config.rotation.enabled` will see rotation turned on in
 the next plan. That is the intended upgrade behaviour; set it explicitly to `false` if you
@@ -55,9 +53,40 @@ need to hold the previous state.
 | `org`      | Yes      | Organization details (name, unit, environment name and type) — injected by Terragrunt hierarchy. |
 | `spoke_def`| No       | 3-digit spoke identifier. Default: `"001"`. |
 | `is_hub`   | No       | Hub/spoke topology flag. Default: `false`. |
-| `prefix`   | No       | Alias path prefix. Default: `"kmskey"`. |
-| `config`   | No       | KMS key configuration object (see usage). Default: `{}`. |
+| `prefix`   | No       | Alias path prefix, without `alias/`. Default: `""`, which uses `kmskey`. |
+| `config`   | No       | KMS key configuration object, described below. Default: `{}`. |
 | `extra_tags`| No      | Additional tags merged into the resource — supplied by Terragrunt hierarchy. |
+
+### `config` settings
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `description` | `KMS key - <system_name>` | Key description. |
+| `key_usage` | `ENCRYPT_DECRYPT` | Only `ENCRYPT_DECRYPT` works. See [Limitations](#limitations). |
+| `deletion_window` | `30` | Days AWS waits before it deletes the key (7-30). |
+| `aliases` | `["<prefix>/<system_name>"]` | Alias names **without** `alias/`. Replaces the default alias. |
+| `policy.administrators` | `[]` | IAM ARNs that can manage the key. |
+| `policy.users` | `[]` | IAM ARNs that can encrypt and decrypt with the key. |
+| `policy.service_users` | `[]` | IAM ARNs that can manage grants for AWS services integrated with KMS. |
+| `policy.service_roles_for_autoscaling` | `[]` | Auto Scaling service-linked role ARNs, for encrypted EBS volumes. |
+| `rotation.enabled` | `true` | Automatic key rotation. |
+| `rotation.period` | `90` | Days between rotations (90-2560). |
+| `grants` | `{}` | Map of KMS grants. |
+| `statements` | `[]` | Additional key policy statements. |
+
+The key policy always includes the account root statement, so IAM policies in the account can
+also grant access to the key.
+
+## Limitations
+
+- **Symmetric keys only.** The module does not set a key spec, so AWS creates a
+  `SYMMETRIC_DEFAULT` key. AWS KMS rejects `key_usage` values `SIGN_VERIFY`,
+  `GENERATE_VERIFY_MAC` and `KEY_AGREEMENT` for that spec.
+- **AWS-generated key material only.** Imported key material, multi-Region keys and replica
+  keys are not supported.
+- **Alias names must not start with `alias/`.** The module adds that prefix, so
+  `alias/my-app-key` would create `alias/alias/my-app-key`. If an existing deployment uses that
+  form, correcting it replaces the alias: update everything that refers to the old name.
 
 ## Outputs
 
@@ -65,7 +94,7 @@ need to hold the previous state.
 |--------------------|-------------|
 | `kms_key_id`       | Globally unique identifier of the KMS key. |
 | `kms_key_arn`      | ARN of the KMS key. |
-| `kms_key_aliases`  | List of aliases associated with the KMS key. |
+| `kms_key_aliases`  | Map of alias resources, keyed by the configured alias name. Each value has attributes such as `name` and `arn`. |
 
 
 ---
@@ -107,7 +136,8 @@ under a `rotation` sub-object, keeping the configuration readable and self-docum
 enabled by default so that every key the module creates satisfies AWS Security Hub CSPM control KMS.4
 without extra configuration.
 
-This module supports AWS Provider 6.x and requires Terraform >= 1.3.
+This module supports AWS Provider 6.x and requires Terraform or OpenTofu >= 1.5.7, the minimum
+set by the upstream KMS module.
 
 ## Usage
 
@@ -137,40 +167,119 @@ terragrunt apply
 
 ### Generated `inputs.yaml`
 
-After scaffolding, `inputs.yaml` contains all module-specific variables pre-populated with
-comments. Edit the values to match your deployment:
+After scaffolding, `inputs.yaml` contains every module-specific setting as commented YAML.
+Uncomment only the keys you need: your editor's toggle-comment command removes `# ` and leaves
+valid YAML.
 
 ```yaml
-# Module configuration — fill in values and uncomment required entries before running terragrunt apply.
-# Variables supplied automatically by the Terragrunt hierarchy (org, is_hub, spoke_def, extra_tags)
-# are NOT listed here; they are injected at runtime.
+## KMS key configuration for this deployment.
+# Every key is optional: uncomment only what you need, because commented keys use the module
+# defaults. With nothing uncommented, the module creates one symmetric encryption key with
+# automatic rotation enabled and one alias, alias/kmskey/<system_name>.
+#
+# The Terragrunt hierarchy supplies org, is_hub, spoke_def and extra_tags, so they are not
+# listed here. <system_name> is <org_unit>-<env_name>-<env_type>-<spoke>-<region>, in lowercase.
+#
 
-# prefix: ""  # (Optional) Prefix for the KMS key alias path. Default: "kmskey/<system_name>"
-#             # Example: "myorg/devops" produces alias "myorg/devops/<system_name>"
+## Path placed before <system_name> in the default alias. For example, "myorg/devops" creates
+# alias/myorg/devops/<system_name>. Ignored when config.aliases is set.
+#
+# prefix: "myorg/devops"          # (Optional) Alias path prefix, without "alias/". Default: "", which uses "kmskey".
 
-# config:     # (Optional) KMS key configuration. Default: {}
-#   description: "KMS key for <purpose>"     # (Optional) Human-readable key description
-#   key_usage: ENCRYPT_DECRYPT               # (Optional) Valid: ENCRYPT_DECRYPT, SIGN_VERIFY, GENERATE_VERIFY_MAC
-#   deletion_window: 30                      # (Optional) Days before deletion (7-30). Default: 30
-#   aliases:                                 # (Optional) Custom alias names for the key
-#     - "alias/my-app-key"
-#   policy:                                  # (Optional) IAM principals granted access
-#     administrators:                        # (Optional) ARNs of key administrators. Default: []
-#       - "arn:aws:iam::123456789012:role/KeyAdminRole"
-#     service_roles_for_autoscaling:         # (Optional) ARNs of autoscaling service roles. Default: []
-#       - "arn:aws:iam::123456789012:role/AutoScalingRole"
-#     users:                                 # (Optional) ARNs of key users. Default: []
-#       - "arn:aws:iam::123456789012:role/AppRole"
-#     service_users:                         # (Optional) ARNs of service users. Default: []
-#       - "arn:aws:iam::123456789012:role/ServiceRole"
-#   grants: {}                               # (Optional) Map of KMS grants. Default: {}
-#   rotation:                                # (Optional) Automatic key rotation settings
-#     enabled: true                          # (Optional) Enable automatic key rotation. Default: true
-#                                            #   Required by AWS Security Hub CSPM control KMS.4
-#                                            #   (CIS AWS Foundations 3.6 / 3.8). Setting this to false
-#                                            #   renders the key NON-COMPLIANT — use a documented exception.
-#     period: 90                             # (Optional) Rotation period in days (90-2560). Default: 90
-#   statements: []                           # (Optional) Additional IAM key policy statements. Default: []
+# config:                         # (Optional) KMS key configuration object. Default: {}.
+  # description: "Application encryption key" # (Optional) Key description. Default: "KMS key - <system_name>".
+  #
+  ## The module always creates a symmetric key (SYMMETRIC_DEFAULT) and has no setting for the
+  # key spec. AWS KMS accepts only ENCRYPT_DECRYPT for symmetric keys, and rejects SIGN_VERIFY,
+  # GENERATE_VERIFY_MAC and KEY_AGREEMENT when the key is created.
+  #
+  # key_usage: "ENCRYPT_DECRYPT"  # (Optional) Cryptographic use of the key. Valid value: ENCRYPT_DECRYPT. Default: ENCRYPT_DECRYPT.
+  # deletion_window: 30           # (Optional) Days AWS waits before it deletes a key scheduled for deletion: 7-30. Default: 30.
+  #
+  ## Alias names, without the "alias/" prefix. The module adds it, so "my-app-key" creates
+  # alias/my-app-key, while "alias/my-app-key" would create alias/alias/my-app-key.
+  # This list replaces the default alias, and [] creates no alias.
+  #
+  # aliases:                      # (Optional) Alias names. Default: ["<prefix>/<system_name>"].
+    # - "my-app-key"
+  #
+  ## IAM principals granted access in the key policy. These statements are added to the default
+  # statement, which lets the account root user, and so IAM policies in the account, control
+  # the key. AWS KMS rejects the key policy if a principal does not exist.
+  #
+  # policy:                       # (Optional) Key policy principals. Default: {}.
+    # administrators:             # (Optional) IAM ARNs that can manage the key, but not encrypt or decrypt with it. Default: [].
+      # - "arn:aws:iam::123456789012:role/KeyAdminRole"
+    # users:                      # (Optional) IAM ARNs that can encrypt, decrypt, re-encrypt and generate data keys. Default: [].
+      # - "arn:aws:iam::123456789012:role/AppRole"
+    # service_users:              # (Optional) IAM ARNs that can manage grants, only for AWS services integrated with KMS. Default: [].
+      # - "arn:aws:iam::123456789012:role/ServiceRole"
+    # service_roles_for_autoscaling: # (Optional) Auto Scaling service-linked role ARNs, for encrypted EBS volumes. Default: [].
+      # - "arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"
+  #
+  ## Automatic key rotation, enabled by default. AWS Security Hub CSPM control KMS.4 requires it
+  # on customer managed keys. Setting enabled to false makes the key NON-COMPLIANT with that
+  # control, so do it only with a documented exception.
+  #
+  # rotation:                     # (Optional) Automatic key rotation settings. Default: {}.
+    # enabled: true               # (Optional) Rotate the key automatically: true | false. Default: true.
+    # period: 90                  # (Optional) Days between rotations: 90-2560. Default: 90.
+  #
+  ## Grants to create on the key, as a map. Each map key is a name you choose, and is used as
+  # the grant name when the name setting is omitted.
+  #
+  # grants:                       # (Optional) Map of KMS grants. Default: {}.
+    # app:
+      # grantee_principal: "arn:aws:iam::123456789012:role/AppRole" # (Required) IAM ARN that receives the grant.
+      #
+      ## Operations the grant allows on a symmetric key are Encrypt, Decrypt, GenerateDataKey,
+      # GenerateDataKeyWithoutPlaintext, GenerateDataKeyPair, GenerateDataKeyPairWithoutPlaintext,
+      # ReEncryptFrom, ReEncryptTo, CreateGrant, RetireGrant and DescribeKey.
+      #
+      # operations:               # (Required) KMS operations the grant allows.
+        # - "Decrypt"
+        # - "GenerateDataKey"
+      # name: "app-grant"         # (Optional) Grant name. Default: the map key.
+      # retiring_principal: "arn:aws:iam::123456789012:role/KeyAdminRole" # (Optional) IAM ARN that can retire the grant. Default: null.
+      # retire_on_delete: false   # (Optional) On destroy, retire the grant (true) or revoke it (false). Default: false.
+      # grant_creation_tokens: [] # (Optional) Grant tokens used when creating the grant. Default: null.
+      #
+      ## Limits the grant to requests with a matching encryption context. In one list item, set
+      # either encryption_context_equals or encryption_context_subset, not both.
+      #
+      # constraints:              # (Optional) Encryption context constraints. Default: null.
+        # - encryption_context_equals: # (Optional) The request context must match this map exactly. Default: null.
+            # department: "finance"
+        # - encryption_context_subset: # (Optional) The request context must include this map. Default: null.
+            # project: "ledger"
+  #
+  ## Extra key policy statements. In a key policy, the resource "*" means this key.
+  # In one statement, set actions or not_actions, resources or not_resources, and principals
+  # or not_principals, but not both of a pair.
+  #
+  # statements:                   # (Optional) Additional key policy statements. Default: [].
+    # - sid: "AllowCloudWatchLogs" # (Optional) Statement ID, unique in the key policy. Default: null.
+      # effect: "Allow"           # (Optional) Statement effect: Allow | Deny. Default: Allow.
+      # actions:                  # (Optional) KMS actions the statement applies to. Default: null.
+        # - "kms:Encrypt*"
+        # - "kms:Decrypt*"
+        # - "kms:ReEncrypt*"
+        # - "kms:GenerateDataKey*"
+        # - "kms:Describe*"
+      # not_actions: []           # (Optional) Applies to every action except these. Default: null.
+      # resources:                # (Optional) Resources the statement applies to. Use "*". Default: null.
+        # - "*"
+      # not_resources: []         # (Optional) Applies to every resource except these. Default: null.
+      # principals:               # (Optional) Principals the statement applies to. Default: null.
+        # - type: "Service"       # (Required) Principal type: AWS | Service | Federated | CanonicalUser | *.
+          # identifiers:          # (Required) Principal identifiers, such as ARNs or service names.
+            # - "logs.us-east-1.amazonaws.com"
+      # not_principals: []        # (Optional) Applies to every principal except these. Same format as principals. Default: null.
+      # condition:                # (Optional) Conditions that must all be met. Default: null.
+        # - test: "ArnLike"       # (Required) IAM condition operator.
+          # variable: "kms:EncryptionContext:aws:logs:arn" # (Required) Condition context key.
+          # values:               # (Required) Values to compare with the context key.
+            # - "arn:aws:logs:us-east-1:123456789012:*"
 ```
 
 ---
@@ -211,11 +320,11 @@ terraform {
 }
 
 inputs = {
-  is_hub    = false
-  org       = local.env_vars.org
-  spoke_def = local.spoke_vars.spoke
-  prefix    = try(local.local_vars.prefix, "")
-  config    = try(local.local_vars.config, {})
+  is_hub     = false
+  org        = local.env_vars.org
+  spoke_def  = local.spoke_vars.spoke
+  prefix     = try(local.local_vars.prefix, "")
+  config     = try(local.local_vars.config, {})
   extra_tags = local.tags
 }
 ```
@@ -266,57 +375,107 @@ config:
     period: 365
 ```
 
-#### 2. Signing key with administrators and custom aliases
+#### 2. Key with administrators, users and a custom alias
+
+Alias names do not include `alias/`: this example creates `alias/doc-storage-key`.
 
 ```yaml
 # inputs.yaml
-prefix: "myorg/signing"
 config:
-  description: "Document signing key"
-  key_usage: SIGN_VERIFY
+  description: "Document storage key"
   aliases:
-    - "alias/doc-signing-key"
+    - "doc-storage-key"
   policy:
     administrators:
       - "arn:aws:iam::123456789012:role/KeyAdminRole"
     users:
-      - "arn:aws:iam::123456789012:role/SigningServiceRole"
+      - "arn:aws:iam::123456789012:role/DocumentServiceRole"
 ```
 
-#### 3. Shared services key with autoscaling support
+#### 3. Shared key for encrypted EBS volumes in Auto Scaling groups
 
 ```yaml
 # inputs.yaml
-prefix: "myorg/shared"
 config:
   description: "Shared services encryption key"
   deletion_window: 14
   aliases:
-    - "alias/shared-key"
-    - "alias/common-key"
+    - "shared-key"
+    - "common-key"
   policy:
     administrators:
       - "arn:aws:iam::123456789012:role/KeyAdminRole"
     service_roles_for_autoscaling:
-      - "arn:aws:iam::123456789012:role/AutoScalingServiceRole"
-    users:
-      - "arn:aws:iam::123456789012:role/service-a"
-      - "arn:aws:iam::123456789012:role/service-b"
+      - "arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"
 ```
 
-#### 4. Opting out of rotation (non-compliant — requires an exception)
-
-Only use this when the key genuinely cannot be rotated, such as one created from imported key
-material. The resulting key will be reported as **NON-COMPLIANT** by AWS Security Hub CSPM
-control KMS.4.
+#### 4. CloudWatch Logs encryption with a custom policy statement
 
 ```yaml
 # inputs.yaml
-prefix: "myorg/imported"
+prefix: "myorg/logs"
 config:
-  description: "Key with imported material - rotation not supported"
+  description: "CloudWatch Logs encryption key"
+  statements:
+    - sid: "AllowCloudWatchLogs"
+      actions:
+        - "kms:Encrypt*"
+        - "kms:Decrypt*"
+        - "kms:ReEncrypt*"
+        - "kms:GenerateDataKey*"
+        - "kms:Describe*"
+      resources:
+        - "*"
+      principals:
+        - type: "Service"
+          identifiers:
+            - "logs.us-east-1.amazonaws.com"
+      condition:
+        - test: "ArnLike"
+          variable: "kms:EncryptionContext:aws:logs:arn"
+          values:
+            - "arn:aws:logs:us-east-1:123456789012:*"
+```
+
+#### 5. Delegating decryption with a grant
+
+```yaml
+# inputs.yaml
+prefix: "myorg/ledger"
+config:
+  description: "Ledger encryption key"
+  grants:
+    ledger-reader:
+      grantee_principal: "arn:aws:iam::123456789012:role/LedgerReaderRole"
+      operations:
+        - "Decrypt"
+        - "DescribeKey"
+      constraints:
+        - encryption_context_equals:
+            department: "finance"
+```
+
+#### 6. Opting out of rotation (non-compliant, requires an exception)
+
+AWS Security Hub CSPM control KMS.4 reports this key as **NON-COMPLIANT**.
+
+```yaml
+# inputs.yaml
+prefix: "myorg/legacy"
+config:
+  description: "Legacy key - rotation exception approved"
   rotation:
     enabled: false   # NON-COMPLIANT with Security Hub CSPM KMS.4 - documented exception required
+```
+
+### Running the module tests
+
+The tests in `tests/` use only `plan` with dummy credentials, so they need no AWS account. They
+cover defaults, aliases, tags, the rendered key policy, grants and rotation:
+
+```sh
+tofu init -backend=false -test-directory=tests
+tofu test -test-directory=tests
 ```
 
 
@@ -363,18 +522,18 @@ Available targets:
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_config"></a> [config](#input\_config) | The configuration for the KMS key, including description, key\_usage, deletion\_window, aliases, policy (administrators, service\_roles\_for\_autoscaling, users, service\_users), grants, rotation (enabled by default for Security Hub CSPM compliance), and statements | `any` | `{}` | no |
+| <a name="input_config"></a> [config](#input\_config) | (Optional) KMS key configuration: description, usage, deletion window, aliases, key policy principals, rotation, grants and extra policy statements. Automatic rotation is enabled unless rotation.enabled is false. Default: {}. | `any` | `{}` | no |
 | <a name="input_extra_tags"></a> [extra\_tags](#input\_extra\_tags) | Extra tags to add to the resources | `map(string)` | `{}` | no |
 | <a name="input_is_hub"></a> [is\_hub](#input\_is\_hub) | Is this a hub or spoke configuration? | `bool` | `false` | no |
 | <a name="input_org"></a> [org](#input\_org) | Organization details | <pre>object({<br/>    organization_name = string<br/>    organization_unit = string<br/>    environment_type  = string<br/>    environment_name  = string<br/>  })</pre> | n/a | yes |
-| <a name="input_prefix"></a> [prefix](#input\_prefix) | The prefix to use for the KMS key alias. If empty, defaults to 'kmskey/<system\_name>' | `string` | `""` | no |
+| <a name="input_prefix"></a> [prefix](#input\_prefix) | (Optional) Path placed before <system\_name> in the default KMS key alias, without the alias/ prefix. Ignored when config.aliases is set. Default: "", which uses kmskey. | `string` | `""` | no |
 | <a name="input_spoke_def"></a> [spoke\_def](#input\_spoke\_def) | Spoke ID Number, must be a 3 digit number | `string` | `"001"` | no |
 
 ## Outputs
 
 | Name | Description |
 | ---- | ----------- |
-| <a name="output_kms_key_aliases"></a> [kms\_key\_aliases](#output\_kms\_key\_aliases) | The aliases associated with the KMS key |
+| <a name="output_kms_key_aliases"></a> [kms\_key\_aliases](#output\_kms\_key\_aliases) | Map of alias resources created for the KMS key, keyed by the configured alias name |
 | <a name="output_kms_key_arn"></a> [kms\_key\_arn](#output\_kms\_key\_arn) | The Amazon Resource Name (ARN) of the KMS key |
 | <a name="output_kms_key_id"></a> [kms\_key\_id](#output\_kms\_key\_id) | The globally unique identifier for the KMS key |
 
