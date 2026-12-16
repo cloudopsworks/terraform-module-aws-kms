@@ -37,6 +37,8 @@ variables {
   }
 }
 
+# These tests check the values resolved in local.key_settings. They cannot check that main.tf
+# passes them to the key, because the upstream module does not output them.
 run "defaults" {
   command = plan
 

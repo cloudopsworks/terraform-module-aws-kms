@@ -10,7 +10,7 @@
 ## Path placed before <system_name> in the default alias. For example, "myorg/devops" creates
 # alias/myorg/devops/<system_name>. Ignored when config.aliases is set.
 #
-# prefix: "myorg/devops"          # (Optional) Alias path prefix, without "alias/". Default: "", which uses "kmskey".
+# prefix: ""                        # (Optional) Alias path prefix, without "alias/". Default: "", which uses "kmskey".
 variable "prefix" {
   description = "(Optional) Path placed before <system_name> in the default KMS key alias, without the alias/ prefix. Ignored when config.aliases is set. Default: \"\", which uses kmskey."
   type        = string
@@ -36,10 +36,12 @@ variable "prefix" {
 #
 ##   IAM principals granted access in the key policy. These statements are added to the default
 #   statement, which lets the account root user, and so IAM policies in the account, control
-#   the key. AWS KMS rejects the key policy if a principal does not exist.
+#   the key. AWS KMS rejects the key policy if a principal does not exist. Administrators get
+#   no direct encrypt or decrypt access, but they can change the key policy and create grants,
+#   so they can give themselves that access.
 #
 #   policy:                       # (Optional) Key policy principals. Default: {}.
-#     administrators:             # (Optional) IAM ARNs that can manage the key, but not encrypt or decrypt with it. Default: [].
+#     administrators:             # (Optional) IAM ARNs that can manage the key and its policy. Default: [].
 #       - "arn:aws:iam::123456789012:role/KeyAdminRole"
 #     users:                      # (Optional) IAM ARNs that can encrypt, decrypt, re-encrypt and generate data keys. Default: [].
 #       - "arn:aws:iam::123456789012:role/AppRole"
@@ -75,18 +77,19 @@ variable "prefix" {
 #       retire_on_delete: false   # (Optional) On destroy, retire the grant (true) or revoke it (false). Default: false.
 #       grant_creation_tokens: [] # (Optional) Grant tokens used when creating the grant. Default: null.
 #
-##       Limits the grant to requests with a matching encryption context. In one list item, set
-#       either encryption_context_equals or encryption_context_subset, not both.
+##       Limits the grant to requests with a matching encryption context. A grant accepts a single
+#       list item here, with either encryption_context_equals, for an exact match, or
+#       encryption_context_subset, for a context that includes the map. With more than one, the
+#       plan succeeds but the apply fails.
 #
 #       constraints:              # (Optional) Encryption context constraints. Default: null.
-#         - encryption_context_equals: # (Optional) The request context must match this map exactly. Default: null.
+#         - encryption_context_equals: # (Optional) Encryption context map to match. Default: null.
 #             department: "finance"
-#         - encryption_context_subset: # (Optional) The request context must include this map. Default: null.
-#             project: "ledger"
 #
 ##   Extra key policy statements. In a key policy, the resource "*" means this key.
-#   In one statement, set actions or not_actions, resources or not_resources, and principals
-#   or not_principals, but not both of a pair.
+#   Each statement needs exactly one key from each pair: actions or not_actions, resources or
+#   not_resources, and principals or not_principals. A statement without actions or resources
+#   can be accepted by AWS KMS and have no effect.
 #
 #   statements:                   # (Optional) Additional key policy statements. Default: [].
 #     - sid: "AllowCloudWatchLogs" # (Optional) Statement ID, unique in the key policy. Default: null.

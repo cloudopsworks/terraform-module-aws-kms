@@ -68,11 +68,11 @@ run "each_principal_list_reaches_its_own_statement" {
 
   assert {
     condition = { for s in jsondecode(module.this.key_policy).Statement : s.Sid => s.Principal.AWS } == {
-      Default                        = "arn:aws:iam::123456789012:root"
-      KeyAdministration              = "arn:aws:iam::123456789012:role/Admin"
-      KeyUsage                       = "arn:aws:iam::123456789012:role/User"
-      KeyServiceUsage                = "arn:aws:iam::123456789012:role/Service"
-      KeyServiceRolesASG             = "arn:aws:iam::123456789012:role/Scaling"
+      Default                         = "arn:aws:iam::123456789012:root"
+      KeyAdministration               = "arn:aws:iam::123456789012:role/Admin"
+      KeyUsage                        = "arn:aws:iam::123456789012:role/User"
+      KeyServiceUsage                 = "arn:aws:iam::123456789012:role/Service"
+      KeyServiceRolesASG              = "arn:aws:iam::123456789012:role/Scaling"
       KeyServiceRolesASGPersistentVol = "arn:aws:iam::123456789012:role/Scaling"
     }
     error_message = "Each principal list must reach its own key policy statement."

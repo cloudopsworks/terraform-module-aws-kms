@@ -117,6 +117,7 @@ run "spoke_def_too_short" {
   expect_failures = [var.spoke_def]
 }
 
+# Checks local.all_tags only: the upstream module does not output the tags set on the key.
 run "extra_tags_merge_over_common_tags" {
   command = plan
 
